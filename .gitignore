@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+
+# Android / Gradle generated files
+.gradle/
+**/.gradle/
+**/build/
+local.properties
+android/.android/
+
+# Signing credentials
+*.jks
+*.keystore
+keystore.properties
+
+# Build artifacts
+*.apk
+*.aab
+
+# Node / Electron generated files
+node_modules/
+dist/
+release/
+
+# Editor files
+.vscode/
+.idea/
