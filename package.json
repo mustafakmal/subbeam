@@ -1,0 +1,8 @@
+{
+  "name": "subtitle-overlay",
+  "version": "1.0.0",
+  "description": "A transparent desktop subtitle overlay for video playing in another app",
+  "main": "main.js",
+  "scripts": { "start": "electron ." },
+  "devDependencies": { "electron": "^38.0.0" }
+}
