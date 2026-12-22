@@ -151,7 +151,8 @@ class SubtitleOverlayService : Service() {
             START_REMOTE -> startRemoteServer()
             STOP_REMOTE -> {
                 remoteServer?.stop(); remoteServer = null
-                prefs.edit().putBoolean("phone_remote_enabled", false).putBoolean("phone_remote_running", false).apply()
+                prefs.edit().putBoolean("phone_remote_enabled", false).putBoolean("phone_remote_running", false)
+                    .remove("phone_remote_pairing_code").apply()
             }
             ADJUST_FONT_SIZE -> adjustFontSize(intent.getLongExtra("amount", 0L).toInt())
             SET_FONT_COLOR -> setFontColor(intent.getLongExtra("amount", 0L).toInt())
@@ -498,9 +499,12 @@ class SubtitleOverlayService : Service() {
             handler.post { handleRemoteCommand(command, amount) }
         }) { running, error ->
             prefs.edit().putBoolean("phone_remote_enabled", running).putBoolean("phone_remote_running", running)
-                .putString("phone_remote_error", error.orEmpty()).apply()
+                .putString("phone_remote_error", error.orEmpty()).apply {
+                    if (!running) remove("phone_remote_pairing_code")
+                }
         }
         remoteServer = server
+        prefs.edit().putString("phone_remote_pairing_code", server.pairingCode()).apply()
         server.start()
     }
 
@@ -848,7 +852,8 @@ class SubtitleOverlayService : Service() {
         handler.removeCallbacks(clearConnectionMessage)
         remoteServer?.stop()
         remoteServer = null
-        prefs.edit().putBoolean("phone_remote_enabled", false).putBoolean("phone_remote_running", false).apply()
+        prefs.edit().putBoolean("phone_remote_enabled", false).putBoolean("phone_remote_running", false)
+            .remove("phone_remote_pairing_code").apply()
         try { overlayContainer?.let { wm?.removeView(it) } } catch (_: Exception) { }
         overlayContainer = null
         label = null

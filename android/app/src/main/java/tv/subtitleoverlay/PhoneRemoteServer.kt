@@ -20,7 +20,12 @@ internal class PhoneRemoteServer(
     private val alive = AtomicBoolean(false)
     private val token = ByteArray(24).also { SecureRandom().nextBytes(it) }
         .joinToString("") { "%02x".format(Locale.ROOT, it) }
+    private val pairingCode = "%08d".format(Locale.ROOT, SecureRandom().nextInt(100_000_000))
     @Volatile private var server: ServerSocket? = null
+    private var failedPairAttempts = 0
+    private var pairingBlockedUntil = 0L
+
+    fun pairingCode(): String = pairingCode
 
     fun start() {
         if (!alive.compareAndSet(false, true)) return
@@ -101,8 +106,15 @@ internal class PhoneRemoteServer(
             }
             if (method == "GET" && path == "/") {
                 val page = service.assets.open("phone_remote.html").bufferedReader().use { it.readText() }
-                    .replace("__REMOTE_TOKEN__", token)
                 respond(client, 200, "OK", page, "text/html; charset=utf-8")
+            } else if (method == "POST" && path == "/api/pair") {
+                val code = try { JSONObject(String(body, 0, read, Charsets.UTF_8)).optString("code") }
+                    catch (_: Exception) { "" }
+                if (acceptPairingCode(code)) {
+                    respond(client, 200, "OK", JSONObject().put("token", token).toString(), "application/json; charset=utf-8")
+                } else {
+                    respond(client, 403, "Forbidden", "{\"error\":\"Pairing code is incorrect or temporarily locked.\"}", "application/json; charset=utf-8")
+                }
             } else if (method == "GET" && path == "/api/status") {
                 if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
@@ -115,17 +127,14 @@ internal class PhoneRemoteServer(
                     return
                 }
                 respond(client, 200, "OK", JSONObject().put("connected", service.openSubtitlesConnected()).toString(), "application/json; charset=utf-8")
-            } else if (method == "POST" && path in setOf("/api/opensubtitles/login", "/api/opensubtitles/search", "/api/opensubtitles/download")) {
+            } else if (method == "POST" && path in setOf("/api/opensubtitles/search", "/api/opensubtitles/download")) {
                 if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
                 }
                 try {
                     val data = JSONObject(String(body, 0, read, Charsets.UTF_8))
-                    if (path.endsWith("/login")) {
-                        service.remoteConnectOpenSubtitles(data.optString("username").trim(), data.optString("password"))
-                        respond(client, 200, "OK", "{\"ok\":true}", "application/json; charset=utf-8")
-                    } else if (path.endsWith("/search")) {
+                    if (path.endsWith("/search")) {
                         val results = service.remoteSearchOpenSubtitles(
                             data.optString("query"), data.optString("language", "en"), data.optString("type", "movie")
                         )
@@ -166,6 +175,23 @@ internal class PhoneRemoteServer(
         var diff = 0
         for (i in a.indices) diff = diff or (a[i].code xor b[i].code)
         return diff == 0
+    }
+
+    @Synchronized
+    private fun acceptPairingCode(candidate: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (now < pairingBlockedUntil) return false
+        if (candidate.length == 8 && constantTimeEquals(pairingCode, candidate)) {
+            failedPairAttempts = 0
+            pairingBlockedUntil = 0L
+            return true
+        }
+        failedPairAttempts++
+        if (failedPairAttempts >= 5) {
+            failedPairAttempts = 0
+            pairingBlockedUntil = now + 60_000L
+        }
+        return false
     }
 
     private fun respond(socket: Socket, code: Int, reason: String, body: String, type: String = "text/plain; charset=utf-8") {

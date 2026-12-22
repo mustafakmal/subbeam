@@ -14,17 +14,21 @@ Created by [Mustafa Akmal](https://github.com/mustafakmal).
 
 ## Build the Android TV app
 
-Open the `android` folder in Android Studio, install the Android SDK requested by the project, and build the `app` debug variant.
+Open the `android` folder in Android Studio, or build from a terminal in that folder with:
 
-OpenSubtitles search and download require an OpenSubtitles API application key. Supply it as a private Gradle property named `opensubtitlesAppKey`, for example in your user-level Gradle properties file. Do not commit the key. Without it, the rest of the app can be built and used, but OpenSubtitles integration is unavailable.
+```sh
+./gradlew :app:assembleDebug
+```
+
+OpenSubtitles search and download require an OpenSubtitles API application key. Supply it as a private Gradle property named `opensubtitlesAppKey` in your user-level Gradle properties file. Do not commit the key. The key is included in a built app and can be extracted, so use a key intended for a public client. Without it, the rest of the app can be built and used, but OpenSubtitles integration is unavailable.
 
 ## Phone remote
 
-Start **Phone remote** in SubBeam on the TV, then open the address shown by the app on a phone connected to the same trusted Wi-Fi. The remote server runs on the TV's local network and is intended for a trusted home network, not public Wi-Fi. Stop the remote in SubBeam when you finish.
+Start **Phone remote** in SubBeam on the TV. Open the address shown on a phone connected to the same trusted Wi-Fi, then enter the 8-digit pairing code shown on the TV. The code is rate-limited and expires when the remote stops. OpenSubtitles sign-in happens on the TV; the phone remote never asks for or sends that password. Stop the remote in SubBeam when you finish.
 
 ## Permissions and playback compatibility
 
-SubBeam asks the user to allow display over other apps and, for automatic playback sync, notification access. These permissions are used for the subtitle overlay and playback session information. Android TV devices and streaming apps can restrict overlays or playback data, so behavior may differ by device and app.
+SubBeam asks the user to allow display over other apps and, for automatic playback sync, notification access. These permissions are used for the subtitle overlay and playback session information. Android TV devices and streaming apps can restrict overlays or playback data, so behavior may differ by device and app. Phone pairing and control use unencrypted HTTP on the local network; use only a trusted Wi-Fi network.
 
 ## Project contents
 
@@ -34,3 +38,5 @@ SubBeam asks the user to allow display over other apps and, for automatic playba
 ## License
 
 SubBeam is licensed under Apache-2.0. See [LICENSE](LICENSE).
+
+The SubBeam logo and app icon were created for this project and are included under the same license. Product names and trademarks mentioned in the app, including Netflix, Prime Video, Max, and OpenSubtitles, belong to their respective owners; SubBeam is not affiliated with or endorsed by them.

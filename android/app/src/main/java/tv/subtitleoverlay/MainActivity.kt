@@ -164,7 +164,8 @@ class MainActivity : Activity() {
             },
             "Stop phone remote" to {
                 remoteProbeGeneration++
-                prefs.edit().putBoolean("phone_remote_enabled", false).putBoolean("phone_remote_running", false).remove("phone_remote_error").apply()
+                prefs.edit().putBoolean("phone_remote_enabled", false).putBoolean("phone_remote_running", false)
+                    .remove("phone_remote_error").remove("phone_remote_pairing_code").apply()
                 command(SubtitleOverlayService.STOP_REMOTE)
             }
         ).forEach { (label, action) -> card.addView(simpleButton(label) { action(); refresh() },
@@ -1147,7 +1148,7 @@ class MainActivity : Activity() {
                 isRunning -> {
                     val addresses = remoteAddresses()
                     if (addresses.isEmpty()) "PHONE REMOTE: RUNNING · TV network address unavailable"
-                    else "PHONE REMOTE: RUNNING\nOpen on phone: ${addresses.joinToString("   or   ") { "http://$it:8765" }}"
+                    else "PHONE REMOTE: RUNNING\nOpen on phone: ${addresses.joinToString("   or   ") { "http://$it:8765" }}\nPairing code: ${prefs.getString("phone_remote_pairing_code", "")}"
                 }
                 prefs.getBoolean("phone_remote_enabled", false) -> "PHONE REMOTE: STARTING…"
                 prefs.getString("phone_remote_error", "").orEmpty().isNotBlank() -> "PHONE REMOTE: OFF · ${prefs.getString("phone_remote_error", "Could not start")}"
