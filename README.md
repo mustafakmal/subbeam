@@ -20,6 +20,8 @@ Open the `android` folder in Android Studio, or build from a terminal in that fo
 ./gradlew :app:assembleDebug
 ```
 
+Each successful GitHub Actions build uploads a debug APK named `subbeam-debug-<run number>`. Download it from the run's **Artifacts** section; it is retained for 14 days. This APK is for testing. A signed release build is a separate step.
+
 OpenSubtitles search and download require an OpenSubtitles API application key. Supply it as a private Gradle property named `opensubtitlesAppKey` in your user-level Gradle properties file. Do not commit the key. The key is included in a built app and can be extracted, so use a key intended for a public client. Without it, the rest of the app can be built and used, but OpenSubtitles integration is unavailable.
 
 ## Phone remote
