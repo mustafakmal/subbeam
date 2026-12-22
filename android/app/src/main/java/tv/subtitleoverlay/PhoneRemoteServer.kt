@@ -7,9 +7,15 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
+import java.util.ArrayDeque
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** Small web remote for the user's local network. */
 internal class PhoneRemoteServer(
@@ -24,6 +30,9 @@ internal class PhoneRemoteServer(
     @Volatile private var server: ServerSocket? = null
     private var failedPairAttempts = 0
     private var pairingBlockedUntil = 0L
+    private var pairingUsed = false
+    private val requestHistory = ConcurrentHashMap<String, ArrayDeque<Long>>()
+    private val clients = ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8))
 
     fun pairingCode(): String = pairingCode
 
@@ -36,13 +45,18 @@ internal class PhoneRemoteServer(
                     onStateChanged(true, null)
                     while (alive.get()) {
                         val client = socket.accept()
-                        Thread({ handle(client) }, "subtitle-phone-client").start()
+                        try {
+                            clients.execute { handle(client) }
+                        } catch (_: RejectedExecutionException) {
+                            client.close()
+                        }
                     }
                 }
             } catch (error: Exception) {
                 if (alive.getAndSet(false)) onStateChanged(false, error.message ?: error.javaClass.simpleName)
             } finally {
                 server = null
+                clients.shutdownNow()
             }
         }, "subtitle-phone-server").apply { isDaemon = true; start() }
     }
@@ -51,6 +65,7 @@ internal class PhoneRemoteServer(
         alive.set(false)
         try { server?.close() } catch (_: Exception) { }
         server = null
+        clients.shutdownNow()
         onStateChanged(false, null)
     }
 
@@ -68,7 +83,7 @@ internal class PhoneRemoteServer(
 
     private fun handle(socket: Socket) {
         socket.use { client ->
-            client.soTimeout = 120_000
+            client.soTimeout = 5_000
             val input = client.getInputStream()
             val headerBytes = ByteArrayOutputStream()
             var marker = 0
@@ -90,13 +105,23 @@ internal class PhoneRemoteServer(
             val headerText = headerBytes.toString(Charsets.ISO_8859_1.name())
             val lines = headerText.split("\r\n")
             val request = lines.firstOrNull()?.split(' ') ?: emptyList()
+            if (request.size != 3 || request[2] != "HTTP/1.1") {
+                respond(client, 400, "Bad Request", "bad request line"); return
+            }
             val method = request.getOrNull(0) ?: ""
             val path = request.getOrNull(1)?.substringBefore('?') ?: ""
             val headers = lines.drop(1).mapNotNull { line ->
                 val index = line.indexOf(':')
                 if (index <= 0) null else line.substring(0, index).trim().lowercase(Locale.ROOT) to line.substring(index + 1).trim()
             }.toMap()
-            val length = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 4096) ?: 0
+            if (!validHost(headers["host"].orEmpty()) || !validOrigin(headers["origin"], headers["host"].orEmpty())) {
+                respond(client, 403, "Forbidden", "invalid host or origin"); return
+            }
+            val lengthValue = headers["content-length"]?.toIntOrNull() ?: 0
+            if (lengthValue < 0 || lengthValue > 4096) {
+                respond(client, 413, "Content Too Large", "request too large"); return
+            }
+            val length = lengthValue
             val body = ByteArray(length)
             var read = 0
             while (read < length) {
@@ -108,6 +133,9 @@ internal class PhoneRemoteServer(
                 val page = service.assets.open("phone_remote.html").bufferedReader().use { it.readText() }
                 respond(client, 200, "OK", page, "text/html; charset=utf-8")
             } else if (method == "POST" && path == "/api/pair") {
+                if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 10)) {
+                    respond(client, 429, "Too Many Requests", "too many pairing attempts"); return
+                }
                 val code = try { JSONObject(String(body, 0, read, Charsets.UTF_8)).optString("code") }
                     catch (_: Exception) { "" }
                 if (acceptPairingCode(code)) {
@@ -116,18 +144,27 @@ internal class PhoneRemoteServer(
                     respond(client, 403, "Forbidden", "{\"error\":\"Pairing code is incorrect or temporarily locked.\"}", "application/json; charset=utf-8")
                 }
             } else if (method == "GET" && path == "/api/status") {
+                if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 180)) {
+                    respond(client, 429, "Too Many Requests", "too many requests"); return
+                }
                 if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
                 }
                 respond(client, 200, "OK", service.remoteStatus().toString(), "application/json; charset=utf-8")
             } else if (method == "GET" && path == "/api/opensubtitles/status") {
+                if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 180)) {
+                    respond(client, 429, "Too Many Requests", "too many requests"); return
+                }
                 if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
                 }
                 respond(client, 200, "OK", JSONObject().put("connected", service.openSubtitlesConnected()).toString(), "application/json; charset=utf-8")
             } else if (method == "POST" && path in setOf("/api/opensubtitles/search", "/api/opensubtitles/download")) {
+                if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 12)) {
+                    respond(client, 429, "Too Many Requests", "OpenSubtitles request limit reached"); return
+                }
                 if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
@@ -151,6 +188,9 @@ internal class PhoneRemoteServer(
                     respond(client, 400, "Bad Request", JSONObject().put("error", error.message ?: "OpenSubtitles request failed.").toString(), "application/json; charset=utf-8")
                 }
             } else if (method == "POST" && path == "/api/control") {
+                if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 180)) {
+                    respond(client, 429, "Too Many Requests", "too many requests"); return
+                }
                 val supplied = headers["x-remote-token"] ?: ""
                 if (!constantTimeEquals(token, supplied)) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
@@ -170,6 +210,34 @@ internal class PhoneRemoteServer(
         }
     }
 
+    private fun validHost(hostHeader: String): Boolean {
+        val host = hostHeader.trim().lowercase(Locale.ROOT)
+        if (host == "127.0.0.1:8765" || host == "localhost:8765") return true
+        if (!host.endsWith(":8765")) return false
+        val address = host.removeSuffix(":8765").removePrefix("[").removeSuffix("]")
+        return address in addresses().map { it.lowercase(Locale.ROOT) }
+    }
+
+    private fun validOrigin(origin: String?, host: String): Boolean {
+        if (origin.isNullOrBlank()) return true
+        return origin.trim().trimEnd('/').equals("http://${host.trim()}", ignoreCase = true)
+    }
+
+    @Synchronized
+    private fun allowRequest(client: String, limit: Int): Boolean {
+        val now = System.currentTimeMillis()
+        if (requestHistory.size > 64) requestHistory.entries.removeIf { (_, times) ->
+            synchronized(times) { times.isEmpty() || now - times.last() > 60_000L }
+        }
+        val times = requestHistory.computeIfAbsent(client) { ArrayDeque() }
+        synchronized(times) {
+            while (times.isNotEmpty() && now - times.first() >= 60_000L) times.removeFirst()
+            if (times.size >= limit) return false
+            times.addLast(now)
+            return true
+        }
+    }
+
     private fun constantTimeEquals(a: String, b: String): Boolean {
         if (a.length != b.length) return false
         var diff = 0
@@ -180,10 +248,11 @@ internal class PhoneRemoteServer(
     @Synchronized
     private fun acceptPairingCode(candidate: String): Boolean {
         val now = System.currentTimeMillis()
-        if (now < pairingBlockedUntil) return false
+        if (pairingUsed || now < pairingBlockedUntil) return false
         if (candidate.length == 8 && constantTimeEquals(pairingCode, candidate)) {
             failedPairAttempts = 0
             pairingBlockedUntil = 0L
+            pairingUsed = true
             return true
         }
         failedPairAttempts++
@@ -196,7 +265,7 @@ internal class PhoneRemoteServer(
 
     private fun respond(socket: Socket, code: Int, reason: String, body: String, type: String = "text/plain; charset=utf-8") {
         val bytes = body.toByteArray(Charsets.UTF_8)
-        val headers = "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n"
+        val headers = "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' https://*.opensubtitles.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n\r\n"
         socket.getOutputStream().apply { write(headers.toByteArray(Charsets.US_ASCII)); write(bytes); flush() }
     }
 }

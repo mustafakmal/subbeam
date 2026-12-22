@@ -30,11 +30,11 @@ Pull requests and pushes to `main` produce downloadable debug APK artifacts for 
 
 ## Phone remote
 
-Start **Phone remote** in SubBeam on the TV. Open the address shown on a phone connected to the same trusted Wi-Fi, then enter the 8-digit pairing code shown on the TV. The code is rate-limited and expires when the remote stops. OpenSubtitles sign-in happens on the TV; the phone remote never asks for or sends that password. Stop the remote in SubBeam when you finish.
+Start **Phone remote** in SubBeam on the TV. Open the address shown on a phone connected to the same trusted Wi-Fi, then enter the 8-digit pairing code shown on the TV. Pairing is rate-limited, and the code can only be used once; stopping the remote ends the session. The server limits concurrent connections, idle time, and OpenSubtitles requests. OpenSubtitles sign-in happens on the TV; the phone remote never asks for or sends that password. Stop the remote in SubBeam when you finish.
 
 ## Permissions and playback compatibility
 
-SubBeam asks the user to allow display over other apps and, for automatic playback sync, notification access. These permissions are used for the subtitle overlay and playback session information. Android TV devices and streaming apps can restrict overlays or playback data, so behavior may differ by device and app. Phone pairing and control use unencrypted HTTP on the local network; use only a trusted Wi-Fi network.
+SubBeam asks the user to allow display over other apps and, for automatic playback sync, notification access. These permissions are used for the subtitle overlay and playback session information. Android TV devices and streaming apps can restrict overlays or playback data, so behavior may differ by device and app. Phone pairing and control use unencrypted HTTP on the local network, so someone monitoring Wi-Fi traffic could capture an active session token. Use a trusted private Wi-Fi network and stop the phone remote when finished. Do not expose port 8765 to the internet or use the remote on public Wi-Fi.
 
 ## Project contents
 
