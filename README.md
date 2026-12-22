@@ -24,6 +24,10 @@ Each successful GitHub Actions build uploads a debug APK named `subbeam-debug-<r
 
 OpenSubtitles search and download require an OpenSubtitles API application key. Supply it as a private Gradle property named `opensubtitlesAppKey` in your user-level Gradle properties file. Do not commit the key. The key is included in a built app and can be extracted, so use a key intended for a public client. Without it, the rest of the app can be built and used, but OpenSubtitles integration is unavailable.
 
+## Releases
+
+Pull requests and pushes to `main` produce downloadable debug APK artifacts for testing. Signed release APKs are built separately when a `v*` tag is pushed. See [docs/RELEASING.md](docs/RELEASING.md) for signing setup and the release steps. The current app version is `1.39.0` (version code `49`).
+
 ## Phone remote
 
 Start **Phone remote** in SubBeam on the TV. Open the address shown on a phone connected to the same trusted Wi-Fi, then enter the 8-digit pairing code shown on the TV. The code is rate-limited and expires when the remote stops. OpenSubtitles sign-in happens on the TV; the phone remote never asks for or sends that password. Stop the remote in SubBeam when you finish.
