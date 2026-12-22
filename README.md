@@ -26,7 +26,7 @@ OpenSubtitles search and download require an OpenSubtitles API application key. 
 
 ## Releases
 
-Pull requests and pushes to `main` produce downloadable debug APK artifacts for testing. Signed release APKs are built separately when a `v*` tag is pushed. See [docs/RELEASING.md](docs/RELEASING.md) for signing setup and the release steps. The current app version is `1.39.0` (version code `49`).
+Pull requests and pushes to `main` produce downloadable debug APK artifacts for testing. Signed release APKs are built separately when a `v*` tag is pushed. See [docs/RELEASING.md](docs/RELEASING.md) for signing setup and the release steps. The current app version is `0.1.1` (version code `49`).
 
 ## Phone remote
 

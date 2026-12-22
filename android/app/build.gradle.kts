@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 49
-        versionName = "1.39.0"
+        versionName = "0.1.1"
         buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"$opensubtitlesAppKey\"")
     }
     signingConfigs {
