@@ -30,7 +30,7 @@ Pull requests and pushes to `main` produce downloadable debug APK artifacts for 
 
 ## Phone remote
 
-Start **Phone remote** in SubBeam on the TV. Open the address shown on a phone connected to the same trusted Wi-Fi, then enter the 8-digit pairing code shown on the TV. Pairing is rate-limited, and the code can only be used once; stopping the remote ends the session. The server limits concurrent connections, idle time, and OpenSubtitles requests. OpenSubtitles sign-in happens on the TV; the phone remote never asks for or sends that password. Stop the remote in SubBeam when you finish.
+Start **Phone remote** in SubBeam on the TV. Open the address shown on a phone connected to the same trusted Wi-Fi, then enter the 8-digit pairing code shown on the TV. Pairing is rate-limited, and the code can only be used once. The control session is restricted to the local IP address that paired. The remote stops after 30 minutes without activity; stopping it manually ends the session immediately. The server also limits concurrent connections and OpenSubtitles requests. OpenSubtitles sign-in happens on the TV; the phone remote never asks for or sends that password.
 
 ## Permissions and playback compatibility
 

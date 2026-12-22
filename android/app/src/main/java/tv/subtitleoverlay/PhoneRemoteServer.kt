@@ -6,6 +6,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.util.ArrayDeque
 import java.util.Collections
@@ -23,6 +24,11 @@ internal class PhoneRemoteServer(
     private val command: (String, Long) -> Unit,
     private val onStateChanged: (Boolean, String?) -> Unit
 ) {
+    companion object {
+        private const val IDLE_TIMEOUT_MS = 30 * 60 * 1000L
+        private const val ACCEPT_POLL_TIMEOUT_MS = 60_000
+    }
+
     private val alive = AtomicBoolean(false)
     private val token = ByteArray(24).also { SecureRandom().nextBytes(it) }
         .joinToString("") { "%02x".format(Locale.ROOT, it) }
@@ -31,6 +37,8 @@ internal class PhoneRemoteServer(
     private var failedPairAttempts = 0
     private var pairingBlockedUntil = 0L
     private var pairingUsed = false
+    @Volatile private var pairedClientAddress: String? = null
+    @Volatile private var lastActivityAt = System.currentTimeMillis()
     private val requestHistory = ConcurrentHashMap<String, ArrayDeque<Long>>()
     private val clients = ThreadPoolExecutor(4, 4, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8))
 
@@ -42,9 +50,16 @@ internal class PhoneRemoteServer(
             try {
                 ServerSocket(8765, 8, java.net.InetAddress.getByName("0.0.0.0")).use { socket ->
                     server = socket
+                    socket.soTimeout = ACCEPT_POLL_TIMEOUT_MS
+                    lastActivityAt = System.currentTimeMillis()
                     onStateChanged(true, null)
                     while (alive.get()) {
-                        val client = socket.accept()
+                        val client = try {
+                            socket.accept()
+                        } catch (_: SocketTimeoutException) {
+                            if (System.currentTimeMillis() - lastActivityAt >= IDLE_TIMEOUT_MS) stop()
+                            continue
+                        }
                         try {
                             clients.execute { handle(client) }
                         } catch (_: RejectedExecutionException) {
@@ -139,6 +154,8 @@ internal class PhoneRemoteServer(
                 val code = try { JSONObject(String(body, 0, read, Charsets.UTF_8)).optString("code") }
                     catch (_: Exception) { "" }
                 if (acceptPairingCode(code)) {
+                    lastActivityAt = System.currentTimeMillis()
+                    pairedClientAddress = client.inetAddress.hostAddress
                     respond(client, 200, "OK", JSONObject().put("token", token).toString(), "application/json; charset=utf-8")
                 } else {
                     respond(client, 403, "Forbidden", "{\"error\":\"Pairing code is incorrect or temporarily locked.\"}", "application/json; charset=utf-8")
@@ -147,7 +164,7 @@ internal class PhoneRemoteServer(
                 if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 180)) {
                     respond(client, 429, "Too Many Requests", "too many requests"); return
                 }
-                if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
+                if (!isAuthorized(client, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
                 }
@@ -156,7 +173,7 @@ internal class PhoneRemoteServer(
                 if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 180)) {
                     respond(client, 429, "Too Many Requests", "too many requests"); return
                 }
-                if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
+                if (!isAuthorized(client, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
                 }
@@ -165,7 +182,7 @@ internal class PhoneRemoteServer(
                 if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 12)) {
                     respond(client, 429, "Too Many Requests", "OpenSubtitles request limit reached"); return
                 }
-                if (!constantTimeEquals(token, headers["x-remote-token"] ?: "")) {
+                if (!isAuthorized(client, headers["x-remote-token"] ?: "")) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
                 }
@@ -192,7 +209,7 @@ internal class PhoneRemoteServer(
                     respond(client, 429, "Too Many Requests", "too many requests"); return
                 }
                 val supplied = headers["x-remote-token"] ?: ""
-                if (!constantTimeEquals(token, supplied)) {
+                if (!isAuthorized(client, supplied)) {
                     respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
                     return
                 }
@@ -221,6 +238,12 @@ internal class PhoneRemoteServer(
     private fun validOrigin(origin: String?, host: String): Boolean {
         if (origin.isNullOrBlank()) return true
         return origin.trim().trimEnd('/').equals("http://${host.trim()}", ignoreCase = true)
+    }
+
+    private fun isAuthorized(client: Socket, supplied: String): Boolean {
+        val authorized = client.inetAddress.hostAddress == pairedClientAddress && constantTimeEquals(token, supplied)
+        if (authorized) lastActivityAt = System.currentTimeMillis()
+        return authorized
     }
 
     @Synchronized
