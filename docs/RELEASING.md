@@ -1,29 +1,44 @@
 # Releasing SubBeam
 
-The app currently declares version name `0.1.1` and version code `49` in `android/app/build.gradle.kts`. A release tag must match the version name exactly, so the first release tag will be `v0.1.1`. Version code `49` is kept above the codes used by existing test installs so the release can update them. Increase both values for each later release; Android version code must always increase.
+The current app version is `0.1.1` with Android version code `49`. The first signed release tag is `v0.1.1`. The tag version must match `versionName` in `android/app/build.gradle.kts`; increase both `versionName` and `versionCode` before preparing a later release. Android version codes must always increase.
+
+## Download a test APK
+
+Pull requests and pushes to `main` run the **Android build** workflow. A successful run uploads a debug APK artifact named `subbeam-debug-<run number>` and keeps it for 14 days.
+
+1. Open the [Android build workflow](https://github.com/mustafakmal/subbeam/actions/workflows/android.yml).
+2. Select a successful run for the branch or commit you want to test.
+3. On the run summary page, download the `subbeam-debug-<run number>` artifact. GitHub downloads it as a ZIP; extract it to get `app-debug.apk`.
+4. Sideload `app-debug.apk` on the Android TV for testing.
+
+The latest main-branch build at the time these instructions were updated is [run 51206234872](https://github.com/mustafakmal/subbeam/actions/runs/51206234872). Its artifact is `subbeam-debug-12` and was available when checked.
+
+Debug APKs use a test signing key. They cannot be installed as an update over the signed release APK. To switch from a debug build to a signed release, uninstall the debug build first; Android may remove its private app data.
 
 ## Set up signing once
 
-Android updates need the same signing key. Create and back up a dedicated upload key somewhere private:
+Signed releases need a dedicated Android keystore. Create one and store it somewhere private:
 
 ```sh
 keytool -genkeypair -v -keystore subbeam-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias subbeam-upload
 ```
 
-Do not commit the keystore. Add these repository secrets under **Settings → Secrets and variables → Actions**:
+Back up the keystore and its passwords securely. Losing them prevents signing compatible app updates. Never commit the keystore or its passwords.
 
-- `ANDROID_KEYSTORE_BASE64` — base64-encoded contents of `subbeam-upload.jks` (`base64 -i subbeam-upload.jks | tr -d '\n'` on macOS)
-- `ANDROID_KEYSTORE_PASSWORD` — keystore password
-- `ANDROID_KEY_ALIAS` — `subbeam-upload` (or the alias you chose)
-- `ANDROID_KEY_PASSWORD` — key password
+In the GitHub repository, open **Settings → Secrets and variables → Actions** and add these repository secrets:
 
-The release workflow writes the decoded keystore to the temporary runner directory, builds the signed APK, and removes the runner after the job. Keep a secure backup of the keystore and its passwords; losing them prevents signing compatible app updates.
+- `ANDROID_KEYSTORE_BASE64` — base64-encoded keystore contents. On macOS, run `base64 -i subbeam-upload.jks | tr -d '\n'` and copy the output directly into the secret.
+- `ANDROID_KEYSTORE_PASSWORD` — keystore password.
+- `ANDROID_KEY_ALIAS` — `subbeam-upload`, unless you chose a different alias.
+- `ANDROID_KEY_PASSWORD` — key password.
 
-## Publish a release
+The release workflow checks that all four secrets exist, writes the keystore into the temporary GitHub runner directory, builds the signed APK, and removes the runner after the job.
 
-1. Merge the changes to `main` and make sure the four signing secrets are configured.
-2. Confirm `versionName` and `versionCode` in `android/app/build.gradle.kts` are the intended release version.
-3. Create and push an annotated tag matching `versionName`. For the current version:
+## Publish the first signed release
+
+1. Merge the release-ready code and documentation into `main`.
+2. Confirm all four signing secrets are configured and confirm that `versionName` is `0.1.1` and `versionCode` is `49` in `android/app/build.gradle.kts`.
+3. Make sure tag `v0.1.1` has not already been created. Then create and push it:
 
    ```sh
    git switch main
@@ -32,6 +47,17 @@ The release workflow writes the decoded keystore to the temporary runner directo
    git push origin v0.1.1
    ```
 
-4. GitHub Actions validates the tag, builds a signed release APK, calculates its SHA-256 checksum, and publishes both files with generated release notes on the GitHub Releases page.
+4. Open **Actions → Android release** and check the run triggered by the tag. A successful run publishes `SubBeam-v0.1.1.apk` and its SHA-256 checksum on the GitHub Releases page.
+5. Download the APK from the release and verify it against the checksum file before sharing it.
 
-The release workflow is tag-triggered and does not run for pull requests. The existing CI continues to publish short-lived debug APK artifacts for testing.
+If the release workflow fails, fix the reported issue before retrying. To rebuild after a workflow-only failure, delete the failed tag remotely and locally, then recreate and push the tag after confirming the signing secrets and source are correct. Do not reuse a release tag after a release has been published.
+
+## Build locally
+
+From the `android` directory:
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Local release signing uses the same `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` environment variables as the GitHub workflow.
