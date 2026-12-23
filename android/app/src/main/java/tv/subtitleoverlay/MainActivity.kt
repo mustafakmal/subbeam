@@ -102,30 +102,19 @@ class MainActivity : Activity() {
             setPadding(0, 9, 0, 4)
         }, match())
         root.addView(TextView(this).apply {
-            text = "Load subtitles from TV storage or OpenSubtitles, then control them from your phone while video plays."
+            text = "Load subtitles from TV storage, then control them from your phone while video plays."
             textSize = 15f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), dp(10))
         }, match())
-        section(root, "SUBTITLE FILES", "Load a subtitle from TV storage or find one on OpenSubtitles. Downloads are kept in this app's private storage.") { card ->
+        section(root, "SUBTITLE FILES", "Load a subtitle file from TV storage.") { card ->
             status = TextView(this).apply {
                 textSize = 14f; setTextColor(Color.rgb(194, 242, 118)); gravity = Gravity.CENTER
                 setPadding(0, 0, 0, dp(8))
             }
             card.addView(status, match())
             card.addView(simpleButton("Load SRT from TV storage") { chooseSrt() }, match())
-            card.addView(simpleButton("Find subtitles on OpenSubtitles") { openSubtitleSearch() },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
-            card.addView(simpleButton("Manage downloaded subtitles") { manageDownloadedSubtitles() },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
         }
-        section(root, "PERMISSIONS & CONNECTIONS", "Set the permissions SubBeam needs and connect your OpenSubtitles account.") { card ->
-            openSubtitlesStatus = TextView(this).apply {
-                textSize = 14f; setTypeface(null, android.graphics.Typeface.BOLD); gravity = Gravity.CENTER
-                setPadding(0, 0, 0, dp(8))
-            }
-            card.addView(openSubtitlesStatus, match())
-            openSubtitlesButton = simpleButton("Connect OpenSubtitles account") { configureOpenSubtitles() }
-            card.addView(openSubtitlesButton, match())
+        section(root, "PERMISSIONS", "Set the permissions SubBeam needs.") { card ->
             card.addView(simpleButton("Allow display over other apps") { requestOverlayPermission() },
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
             autoSyncInfo = TextView(this).apply {
