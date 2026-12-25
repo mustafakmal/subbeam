@@ -724,14 +724,29 @@ class SubtitleOverlayService : Service() {
         val token = prefs.getString("opensubtitles_token", "").orEmpty()
         val base = prefs.getString("opensubtitles_base_url", "https://api.opensubtitles.com/api/v1").orEmpty()
         val downloaded = openSubtitlesClient.download(token, base, fileId)
-        val subtitleText = decodeDownloadedSubtitle(downloaded.bytes)
-        val parsed = SrtParser.parse(subtitleText)
-        if (parsed.isEmpty()) throw IOException("The downloaded subtitle file contains no valid SRT entries.")
         val safeName = downloaded.fileName.substringAfterLast('/')
             .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "opensubtitles.srt" }
+        return importSubtitleBytes(safeName, subtitleTitle, subtitleLanguage, downloaded.bytes)
+    }
+
+    internal fun remoteImportSubtitle(fileName: String, bytes: ByteArray): String {
+        if (bytes.isEmpty()) throw IOException("The selected file is empty.")
+        if (bytes.size > 5 * 1024 * 1024) throw IOException("SRT files must be 5 MB or smaller.")
+        val leafName = fileName.substringAfterLast('/').substringAfterLast('\\')
+        if (!leafName.endsWith(".srt", ignoreCase = true)) throw IOException("Choose an SRT file with a .srt extension.")
+        val safeBase = leafName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]"), "_")
+            .take(110).ifBlank { "subtitle" }
+        val safeName = "$safeBase.srt"
+        val title = safeBase.replace('_', ' ')
+        return importSubtitleBytes(safeName, title, "Unknown", bytes)
+    }
+
+    private fun importSubtitleBytes(safeName: String, subtitleTitle: String, subtitleLanguage: String, bytes: ByteArray): String {
+        val parsed = SrtParser.parse(decodeDownloadedSubtitle(bytes))
+        if (parsed.isEmpty()) throw IOException("The file contains no valid SRT subtitle entries.")
         val folder = File(filesDir, "subtitles").apply { mkdirs() }
         val file = File(folder, safeName)
-        file.writeBytes(downloaded.bytes)
+        file.writeBytes(bytes)
         val serialized = JSONArray().also { array ->
             parsed.forEach { cue -> array.put(JSONObject().put("start", cue.start).put("end", cue.end).put("text", cue.text)) }
         }

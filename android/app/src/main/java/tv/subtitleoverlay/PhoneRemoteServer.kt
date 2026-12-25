@@ -27,6 +27,7 @@ internal class PhoneRemoteServer(
     companion object {
         private const val IDLE_TIMEOUT_MS = 30 * 60 * 1000L
         private const val ACCEPT_POLL_TIMEOUT_MS = 60_000
+        private const val MAX_SUBTITLE_UPLOAD_BYTES = 5 * 1024 * 1024
     }
 
     private val alive = AtomicBoolean(false)
@@ -132,9 +133,24 @@ internal class PhoneRemoteServer(
             if (!validHost(headers["host"].orEmpty()) || !validOrigin(headers["origin"], headers["host"].orEmpty())) {
                 respond(client, 403, "Forbidden", "invalid host or origin"); return
             }
+            val isSubtitleUpload = method == "POST" && path == "/api/subtitle/upload"
+            val maxBodyLength = if (isSubtitleUpload) MAX_SUBTITLE_UPLOAD_BYTES else 4096
             val lengthValue = headers["content-length"]?.toIntOrNull() ?: 0
-            if (lengthValue < 0 || lengthValue > 4096) {
+            if (lengthValue < 0 || lengthValue > maxBodyLength || (isSubtitleUpload && lengthValue == 0)) {
                 respond(client, 413, "Content Too Large", "request too large"); return
+            }
+            if (isSubtitleUpload) {
+                if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 6)) {
+                    respond(client, 429, "Too Many Requests", "subtitle upload limit reached"); return
+                }
+                if (!isAuthorized(client, headers["x-remote-token"] ?: "")) {
+                    respond(client, 403, "Forbidden", "{\"error\":\"forbidden\"}", "application/json")
+                    return
+                }
+                if (!headers["content-type"].orEmpty().startsWith("application/octet-stream", ignoreCase = true)) {
+                    respond(client, 415, "Unsupported Media Type", "{\"error\":\"Choose an SRT file to upload.\"}", "application/json")
+                    return
+                }
             }
             val length = lengthValue
             val body = ByteArray(length)
@@ -144,6 +160,7 @@ internal class PhoneRemoteServer(
                 if (n < 0) break
                 read += n
             }
+            if (read != length) { respond(client, 400, "Bad Request", "incomplete request body"); return }
             if (method == "GET" && path == "/") {
                 val page = service.assets.open("phone_remote.html").bufferedReader().use { it.readText() }
                 respond(client, 200, "OK", page, "text/html; charset=utf-8")
@@ -169,6 +186,15 @@ internal class PhoneRemoteServer(
                     return
                 }
                 respond(client, 200, "OK", service.remoteStatus().toString(), "application/json; charset=utf-8")
+            } else if (isSubtitleUpload) {
+                try {
+                    val encodedName = headers["x-subtitle-filename"].orEmpty()
+                    val fileName = java.net.URLDecoder.decode(encodedName, Charsets.UTF_8.name())
+                    val name = service.remoteImportSubtitle(fileName, body)
+                    respond(client, 200, "OK", JSONObject().put("ok", true).put("fileName", name).toString(), "application/json; charset=utf-8")
+                } catch (error: Exception) {
+                    respond(client, 400, "Bad Request", JSONObject().put("error", error.message ?: "Could not load that SRT file.").toString(), "application/json; charset=utf-8")
+                }
             } else if (method == "GET" && path == "/api/opensubtitles/status") {
                 if (!allowRequest(client.inetAddress.hostAddress.orEmpty(), 180)) {
                     respond(client, 429, "Too Many Requests", "too many requests"); return
