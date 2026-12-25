@@ -6,7 +6,7 @@ Created by [Mustafa Akmal](https://github.com/mustafakmal).
 
 ## Features
 
-- Load an SRT file from TV storage.
+- Load an SRT file from TV storage or send one from your phone to the TV.
 - Display subtitles over another app, subject to Android TV and playback app behavior.
 - Sync subtitles manually or follow supported playback sessions reported by the TV.
 - Control the subtitle clock and appearance from a phone browser on the same local network.
@@ -29,6 +29,8 @@ Pull requests and pushes to `main` produce downloadable debug APK artifacts for 
 ## Phone remote
 
 Start **Phone remote** in SubBeam on the TV. Open the address shown on a phone connected to the same trusted Wi-Fi, then enter the 8-digit pairing code shown on the TV. Pairing is rate-limited, and the code can only be used once. The control session is restricted to the local IP address that paired. The remote stops after 30 minutes without activity; stopping it manually ends the session immediately. The server also limits concurrent connections.
+
+To get a subtitle through OpenSubtitles without connecting SubBeam to its API, open OpenSubtitles.com from the phone remote, sign in and download an SRT in the phone browser, then return to SubBeam and choose the downloaded file to send it to the TV. SubBeam does not receive OpenSubtitles login details. The phone-to-TV transfer uses the same paired local-network connection as the remote.
 
 ## Permissions and playback compatibility
 
